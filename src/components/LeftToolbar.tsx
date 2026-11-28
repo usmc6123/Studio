@@ -38,10 +38,12 @@ import type {
   StudioTemplate,
 } from '../types/design';
 import { BACKGROUND_SWATCHES, readAndOptimizeImageFile } from '../utils/canvasHelpers';
+import { GeminiPresetsPanel } from './GeminiPresetsPanel';
 
 export type LeftRailTab =
   | 'elements'
   | 'text'
+  | 'presets'
   | 'ai'
   | 'uploads'
   | 'photos'
@@ -76,11 +78,18 @@ interface LeftToolbarProps {
 const RAIL_ITEMS: Array<{
   id: LeftRailTab;
   label: string;
+  title?: string;
   Icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'elements', label: 'Elements', Icon: Shapes },
   { id: 'text', label: 'Text', Icon: Type },
-  { id: 'ai', label: 'AI Studio', Icon: Sparkles },
+  {
+    id: 'presets',
+    label: 'Presets',
+    title: 'Gemini Presets — launch in gemini.google.com',
+    Icon: Wand2,
+  },
+  { id: 'ai', label: 'AI Studio', title: 'In-App AI Studio (1-click auto-insert)', Icon: Sparkles },
   { id: 'uploads', label: 'Uploads', Icon: Upload },
   { id: 'photos', label: 'Photos', Icon: Camera },
   { id: 'templates', label: 'Templates', Icon: LayoutTemplate },
@@ -410,13 +419,13 @@ export const LeftToolbar: React.FC<LeftToolbarProps> = ({
         aria-label="Studio tools"
         className="w-[64px] shrink-0 border-r border-slate-100 dark:border-slate-800 flex flex-col items-center py-2.5 gap-1 bg-slate-50/70 dark:bg-slate-950/60"
       >
-        {RAIL_ITEMS.map(({ id, label, Icon }) => {
+        {RAIL_ITEMS.map(({ id, label, title, Icon }) => {
           const active = activeTab === id && drawerOpen;
           return (
             <button
               key={id}
               type="button"
-              title={label}
+              title={title || label}
               onClick={() => {
                 if (activeTab === id && drawerOpen) {
                   setDrawerOpen(false);
@@ -427,7 +436,9 @@ export const LeftToolbar: React.FC<LeftToolbarProps> = ({
               }}
               className={`w-12 py-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
                 active
-                  ? 'bg-indigo-600 text-white shadow-xs'
+                  ? id === 'presets'
+                    ? 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm'
+                    : 'bg-indigo-600 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -456,7 +467,21 @@ export const LeftToolbar: React.FC<LeftToolbarProps> = ({
 
       {/* Expandable Tool Drawer */}
       {drawerOpen && (
-        <div className="w-[268px] shrink-0 overflow-y-auto studio-scroll flex flex-col">
+        <div
+          className={`${
+            activeTab === 'presets'
+              ? 'w-[344px] overflow-hidden'
+              : 'w-[268px] overflow-y-auto studio-scroll'
+          } shrink-0 flex flex-col transition-[width] duration-200 ease-out`}
+        >
+          {/* GEMINI PRESETS TAB (Zero-cost gemini.google.com launcher) */}
+          {activeTab === 'presets' && (
+            <GeminiPresetsPanel
+              onSwitchToInAppAi={() => setActiveTab('ai')}
+              onNotify={onNotify}
+            />
+          )}
+
           {/* 1. ELEMENTS TAB */}
           {activeTab === 'elements' && (
             <>
@@ -700,9 +725,26 @@ export const LeftToolbar: React.FC<LeftToolbarProps> = ({
             </div>
           )}
 
-          {/* 3. AI STUDIO TAB (Phase 1) */}
+          {/* 3. AI STUDIO TAB (In-App API 1-Click Generation) */}
           {activeTab === 'ai' && (
             <div className="p-4 space-y-5">
+              {/* Quick cross-link to zero-cost Gemini Presets launcher */}
+              <button
+                type="button"
+                onClick={() => setActiveTab('presets')}
+                className="w-full px-2.5 py-2 rounded-xl border border-indigo-200/80 dark:border-indigo-800/80 bg-indigo-50/60 dark:bg-indigo-950/40 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <span className="block text-[11px] font-semibold text-indigo-800 dark:text-indigo-200">
+                    Prefer your own Gemini account?
+                  </span>
+                  <span className="block text-[10px] text-indigo-600/90 dark:text-indigo-400 truncate">
+                    Open Gemini Presets (zero API cost)
+                  </span>
+                </div>
+                <Wand2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              </button>
+
               {/* AI Image Generator */}
               <section>
                 <div className="flex items-center gap-1.5 mb-2">
