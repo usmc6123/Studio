@@ -120,6 +120,46 @@ export function createDesignId(): string {
   return `design-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export function createPageId(): string {
+  return `page-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/**
+ * Ensures any loaded DesignRecord (including v1 single-page designs) always
+ * exposes a valid non-empty DesignPage array.
+ */
+export function normalizeDesignPages(design: DesignRecord) {
+  if (Array.isArray(design.pages) && design.pages.length > 0) {
+    return design.pages.map((p, idx) => ({
+      id: p.id || createPageId(),
+      name: p.name || `Page ${idx + 1}`,
+      width: p.width || design.width || DEFAULT_CANVAS_WIDTH,
+      height: p.height || design.height || DEFAULT_CANVAS_HEIGHT,
+      backgroundColor: p.backgroundColor || design.backgroundColor || '#FFFFFF',
+      canvasJson: p.canvasJson || { version: '7.4.0', objects: [], background: '#FFFFFF' },
+      thumbnail: p.thumbnail || '',
+      objectCount: typeof p.objectCount === 'number' ? p.objectCount : 0,
+      durationSec: typeof p.durationSec === 'number' && p.durationSec > 0 ? p.durationSec : 4,
+      transition: p.transition || 'none',
+    }));
+  }
+
+  return [
+    {
+      id: createPageId(),
+      name: 'Page 1',
+      width: design.width || DEFAULT_CANVAS_WIDTH,
+      height: design.height || DEFAULT_CANVAS_HEIGHT,
+      backgroundColor: design.backgroundColor || '#FFFFFF',
+      canvasJson: design.canvasJson || { version: '7.4.0', objects: [], background: '#FFFFFF' },
+      thumbnail: design.thumbnail || '',
+      objectCount: design.objectCount || 0,
+      durationSec: 4,
+      transition: 'none' as const,
+    },
+  ];
+}
+
 /**
  * Seeds two tasteful editable starter designs on first launch so the workspace
  * and saved-designs gallery are immediately rich and interactive.

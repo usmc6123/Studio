@@ -13,19 +13,19 @@ export const Toast: React.FC<ToastProps> = ({ toast }) => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none"
+      className="fixed bottom-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none"
     >
       <div
         className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-medium shadow-lg border transition-all ${
           toast.tone === 'error'
-            ? 'bg-rose-50 text-rose-800 border-rose-200'
-            : 'bg-slate-900 text-white border-slate-800'
+            ? 'bg-rose-50 dark:bg-rose-950 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-800'
+            : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-800 dark:border-slate-200'
         }`}
       >
         {toast.tone === 'error' ? (
-          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
         ) : (
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
         )}
         <span className="whitespace-nowrap">{toast.text}</span>
       </div>

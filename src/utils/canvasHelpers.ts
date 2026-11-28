@@ -1,27 +1,68 @@
 import {
   Canvas,
+  Circle,
+  FabricImage,
   FabricObject,
+  Gradient,
+  Group,
   InteractiveFabricObject,
+  Path,
+  Pattern,
+  Polygon,
+  Rect,
+  Shadow,
   StaticCanvas,
   Textbox,
+  Triangle,
+  filters as fabricFilters,
 } from 'fabric';
+import { jsPDF } from 'jspdf';
+import {
+  DEFAULT_ANIMATION,
+  DEFAULT_IMAGE_FILTERS,
+  DEFAULT_SHADOW,
+  EXPANDED_FONT_FAMILIES,
+} from '../data/presets';
 import {
   DEFAULT_CANVAS_HEIGHT,
   DEFAULT_CANVAS_WIDTH,
+  type DesignPage,
+  type ExportFormat,
+  type FillGradientConfig,
+  type FrameShapeKind,
+  type ImageFilterValues,
+  type ImageMaskKind,
   type LayerItem,
+  type ObjectAnimationConfig,
+  type PatternKind,
   type SelectedObjectKind,
   type SelectedObjectState,
+  type VideoClipMeta,
 } from '../types/design';
 
-export const FONT_FAMILIES = [
-  'Plus Jakarta Sans',
-  'DM Sans',
-  'Bricolage Grotesque',
-  'Playfair Display',
-  'Lora',
-  'Oswald',
-  'JetBrains Mono',
+export const FONT_FAMILIES = EXPANDED_FONT_FAMILIES;
+
+export const STUDIO_CUSTOM_PROPS = [
+  'studioId',
+  'studioAnim',
+  'studioFrame',
+  'studioMask',
+  'studioCurve',
+  'studioCornerRadius',
+  'studioVideoMeta',
+  'studioFilterValues',
 ] as const;
+
+export type StudioFabricObject = FabricObject & {
+  studioId?: string;
+  studioAnim?: ObjectAnimationConfig;
+  studioFrame?: FrameShapeKind;
+  studioMask?: ImageMaskKind;
+  studioCurve?: number;
+  studioCornerRadius?: number;
+  studioVideoMeta?: VideoClipMeta;
+  studioFilterValues?: ImageFilterValues;
+};
 
 export const COLOR_SWATCHES = [
   '#111827',
@@ -49,8 +90,21 @@ export const BACKGROUND_SWATCHES = [
   { label: 'Forest Slate', value: '#132A24' },
 ] as const;
 
+export function createObjectId(): string {
+  return `obj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function ensureObjectId(obj: FabricObject): string {
+  const s = obj as StudioFabricObject;
+  if (!s.studioId) {
+    s.studioId = createObjectId();
+  }
+  return s.studioId;
+}
+
 /**
- * Applies polished Canva-style selection handles and border defaults to Fabric objects.
+ * Applies polished Canva-style selection handles and ensures custom Studio
+ * properties (animations, frames, masks, curves) are always serialized in JSON.
  */
 export function configureStudioControls(): void {
   InteractiveFabricObject.ownDefaults = {
@@ -65,6 +119,275 @@ export function configureStudioControls(): void {
     padding: 4,
     borderOpacityWhenMoving: 0.65,
   };
+  FabricObject.customProperties = Array.from(
+    new Set([...(FabricObject.customProperties || []), ...STUDIO_CUSTOM_PROPS])
+  );
+}
+
+/**
+ * Generates regular polygon vertices centered around (0, 0).
+ */
+export function createPolygonPoints(sides: number, radius: number): Array<{ x: number; y: number }> {
+  const pts: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < sides; i++) {
+    const angle = (i * 2 * Math.PI) / sides - Math.PI / 2;
+    pts.push({
+      x: Math.cos(angle) * radius,
+      y: Math.sin(angle) * radius,
+    });
+  }
+  return pts;
+}
+
+/**
+ * Generates 5-point (or n-point) star vertices centered around (0, 0).
+ */
+export function createStarPoints(
+  points = 5,
+  outerRadius = 85,
+  innerRadius = 38
+): Array<{ x: number; y: number }> {
+  const pts: Array<{ x: number; y: number }> = [];
+  const step = Math.PI / points;
+  for (let i = 0; i < points * 2; i++) {
+    const r = i % 2 === 0 ? outerRadius : innerRadius;
+    const angle = i * step - Math.PI / 2;
+    pts.push({
+      x: Math.cos(angle) * r,
+      y: Math.sin(angle) * r,
+    });
+  }
+  return pts;
+}
+
+export const SPEECH_BUBBLE_SVG_PATH =
+  'M 24 0 L 176 0 Q 200 0 200 24 L 200 102 Q 200 126 176 126 L 86 126 L 44 162 L 54 126 L 24 126 Q 0 126 0 102 L 0 24 Q 0 0 24 0 Z';
+
+export const ARROW_SVG_PATH =
+  'M 0 24 L 136 24 L 136 0 L 200 40 L 136 80 L 136 56 L 0 56 Z';
+
+export function createArchPath(width = 220, height = 280): string {
+  const r = width / 2;
+  return `M 0 ${height} L 0 ${r} A ${r} ${r} 0 0 1 ${width} ${r} L ${width} ${height} Z`;
+}
+
+/**
+ * Builds a Fabric.js Path for curved text (arc amount from -100 to 100).
+ */
+export function createTextCurvePath(width: number, curveAmount: number): Path | undefined {
+  if (Math.abs(curveAmount) < 4) return undefined;
+  const span = Math.max(180, width);
+  const sagitta = (curveAmount / 100) * (span * 0.45);
+  const d = `M ${-span / 2} 0 Q 0 ${-sagitta * 2} ${span / 2} 0`;
+  const path = new Path(d, {
+    visible: false,
+    fill: '',
+    stroke: '',
+  });
+  return path;
+}
+
+/**
+ * Creates a linear or radial Fabric Gradient scaled to an object's bounding box.
+ */
+export function createObjectGradient(
+  obj: FabricObject,
+  config: FillGradientConfig
+): Gradient<'linear' | 'radial'> {
+  const w = obj.width || 200;
+  const h = obj.height || 140;
+
+  if (config.type === 'radial') {
+    return new Gradient({
+      type: 'radial',
+      coords: {
+        x1: w / 2,
+        y1: h / 2,
+        r1: 0,
+        x2: w / 2,
+        y2: h / 2,
+        r2: Math.max(w, h) * 0.6,
+      },
+      colorStops: [
+        { offset: 0, color: config.colorStart },
+        { offset: 1, color: config.colorEnd },
+      ],
+    });
+  }
+
+  const rad = ((config.angle % 360) * Math.PI) / 180;
+  const dx = Math.cos(rad);
+  const dy = Math.sin(rad);
+  const cx = w / 2;
+  const cy = h / 2;
+  const halfDiag = Math.max(w, h) / 2;
+
+  return new Gradient({
+    type: 'linear',
+    coords: {
+      x1: cx - dx * halfDiag,
+      y1: cy - dy * halfDiag,
+      x2: cx + dx * halfDiag,
+      y2: cy + dy * halfDiag,
+    },
+    colorStops: [
+      { offset: 0, color: config.colorStart },
+      { offset: 1, color: config.colorEnd },
+    ],
+  });
+}
+
+/**
+ * Creates a repeating canvas-backed Fabric Pattern fill (dots, stripes, grid, checker).
+ */
+export function createPatternFill(
+  kind: PatternKind,
+  fgColor = '#4F46E5',
+  bgColor = '#EEF2FF'
+): Pattern {
+  const size = 24;
+  const tile = document.createElement('canvas');
+  tile.width = size;
+  tile.height = size;
+  const ctx = tile.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = fgColor;
+    ctx.strokeStyle = fgColor;
+
+    if (kind === 'dots') {
+      ctx.beginPath();
+      ctx.arc(size / 2, size / 2, 4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'stripes') {
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(-4, size + 4);
+      ctx.lineTo(size + 4, -4);
+      ctx.moveTo(-4, 4);
+      ctx.lineTo(4, -4);
+      ctx.moveTo(size - 4, size + 4);
+      ctx.lineTo(size + 4, size - 4);
+      ctx.stroke();
+    } else if (kind === 'grid') {
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(0.5, 0.5, size - 1, size - 1);
+    } else if (kind === 'checker') {
+      ctx.fillRect(0, 0, size / 2, size / 2);
+      ctx.fillRect(size / 2, size / 2, size / 2, size / 2);
+    }
+  }
+
+  return new Pattern({
+    source: tile,
+    repeat: 'repeat',
+  });
+}
+
+/**
+ * Builds a clipPath shape centered on a FabricImage for masking or corner rounding.
+ */
+export function createImageClipPath(
+  img: FabricImage,
+  mask: ImageMaskKind,
+  cornerRadius = 0
+): FabricObject | undefined {
+  const w = img.width || 300;
+  const h = img.height || 300;
+  const minSide = Math.min(w, h);
+
+  if (mask === 'none' && cornerRadius <= 0) {
+    return undefined;
+  }
+
+  if (mask === 'none' && cornerRadius > 0) {
+    const scaledR = Math.min(minSide / 2, cornerRadius * 2);
+    return new Rect({
+      originX: 'center',
+      originY: 'center',
+      width: w,
+      height: h,
+      rx: scaledR,
+      ry: scaledR,
+    });
+  }
+
+  if (mask === 'circle') {
+    return new Circle({
+      originX: 'center',
+      originY: 'center',
+      radius: minSide / 2,
+    });
+  }
+
+  if (mask === 'rounded') {
+    const r = Math.max(minSide * 0.14, cornerRadius * 2);
+    return new Rect({
+      originX: 'center',
+      originY: 'center',
+      width: w,
+      height: h,
+      rx: r,
+      ry: r,
+    });
+  }
+
+  if (mask === 'triangle') {
+    return new Triangle({
+      originX: 'center',
+      originY: 'center',
+      width: minSide,
+      height: minSide * 0.92,
+    });
+  }
+
+  if (mask === 'hex') {
+    return new Polygon(createPolygonPoints(6, minSide / 2), {
+      originX: 'center',
+      originY: 'center',
+    });
+  }
+
+  if (mask === 'star') {
+    return new Polygon(createStarPoints(5, minSide / 2, minSide * 0.22), {
+      originX: 'center',
+      originY: 'center',
+    });
+  }
+
+  return undefined;
+}
+
+/**
+ * Applies Fabric.js WebGL/2D image filters cleanly from an ImageFilterValues config.
+ */
+export function applyFiltersToFabricImage(
+  img: FabricImage,
+  values: ImageFilterValues
+): void {
+  const nextFilters: Array<InstanceType<typeof fabricFilters.BaseFilter>> = [];
+
+  if (values.grayscale) nextFilters.push(new fabricFilters.Grayscale());
+  if (values.sepia) nextFilters.push(new fabricFilters.Sepia());
+  if (values.vintage) nextFilters.push(new fabricFilters.Vintage());
+  if (values.invert) nextFilters.push(new fabricFilters.Invert());
+  if (Math.abs(values.brightness) > 0.005) {
+    nextFilters.push(new fabricFilters.Brightness({ brightness: values.brightness }));
+  }
+  if (Math.abs(values.contrast) > 0.005) {
+    nextFilters.push(new fabricFilters.Contrast({ contrast: values.contrast }));
+  }
+  if (Math.abs(values.saturation) > 0.005) {
+    nextFilters.push(new fabricFilters.Saturation({ saturation: values.saturation }));
+  }
+  if (values.blur > 0.005) {
+    nextFilters.push(new fabricFilters.Blur({ blur: values.blur }));
+  }
+
+  img.filters = nextFilters;
+  (img as StudioFabricObject).studioFilterValues = { ...values };
+  img.applyFilters();
 }
 
 /**
@@ -87,8 +410,7 @@ export function readAndOptimizeImageFile(file: File, maxDimension = 1600): Promi
         return;
       }
 
-      // Preserve SVG or small images directly
-      if (file.type === 'image/svg+xml' || file.size < 250 * 1024) {
+      if (file.type === 'image/svg+xml' || file.size < 260 * 1024) {
         resolve(result);
         return;
       }
@@ -116,8 +438,10 @@ export function readAndOptimizeImageFile(file: File, maxDimension = 1600): Promi
         }
         ctx.drawImage(img, 0, 0, targetW, targetH);
 
-        // Preserve transparency for PNG/WebP, otherwise use high-quality JPEG
-        const mime = file.type === 'image/png' || file.type === 'image/webp' ? 'image/png' : 'image/jpeg';
+        const mime =
+          file.type === 'image/png' || file.type === 'image/webp'
+            ? 'image/png'
+            : 'image/jpeg';
         resolve(offscreen.toDataURL(mime, 0.88));
       };
       img.src = result;
@@ -127,17 +451,19 @@ export function readAndOptimizeImageFile(file: File, maxDimension = 1600): Promi
 }
 
 /**
- * Captures a clean image data URL from a live Fabric canvas at exact logical dimensions
- * regardless of the current viewport zoom level.
+ * Extended export helper supporting PNG, JPG, WebP, transparent background,
+ * arbitrary scale multiplier (1x/2x/3x), and selected-object-only export.
  */
 export function captureCanvasDataUrl(
   canvas: Canvas,
   options: {
-    format: 'png' | 'jpeg';
+    format: 'png' | 'jpeg' | 'webp';
     multiplier: number;
     quality?: number;
     logicalWidth?: number;
     logicalHeight?: number;
+    transparentBackground?: boolean;
+    onlySelection?: boolean;
   }
 ): string {
   const {
@@ -146,6 +472,8 @@ export function captureCanvasDataUrl(
     quality = 0.92,
     logicalWidth = DEFAULT_CANVAS_WIDTH,
     logicalHeight = DEFAULT_CANVAS_HEIGHT,
+    transparentBackground = false,
+    onlySelection = false,
   } = options;
 
   const prevZoom = canvas.getZoom();
@@ -153,11 +481,25 @@ export function captureCanvasDataUrl(
   const prevHeight = canvas.getHeight();
   const prevVpt = [...canvas.viewportTransform] as [number, number, number, number, number, number];
   const prevActive = canvas.getActiveObject();
+  const prevBg = canvas.backgroundColor;
 
   try {
+    if (onlySelection && prevActive) {
+      const dataUrl = prevActive.toDataURL({
+        format,
+        multiplier,
+        quality,
+      });
+      return dataUrl;
+    }
+
     canvas.discardActiveObject();
     canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
     canvas.setDimensions({ width: logicalWidth, height: logicalHeight });
+
+    if (transparentBackground && format !== 'jpeg') {
+      canvas.backgroundColor = '';
+    }
     canvas.renderAll();
 
     return canvas.toDataURL({
@@ -166,6 +508,7 @@ export function captureCanvasDataUrl(
       quality,
     });
   } finally {
+    canvas.backgroundColor = prevBg;
     canvas.setDimensions({ width: prevWidth, height: prevHeight });
     canvas.setViewportTransform(prevVpt);
     if (prevZoom !== canvas.getZoom()) {
@@ -179,6 +522,94 @@ export function captureCanvasDataUrl(
 }
 
 /**
+ * Captures clean SVG markup from the live Fabric canvas at exact logical size.
+ */
+export function captureCanvasSvg(
+  canvas: Canvas,
+  options: {
+    logicalWidth: number;
+    logicalHeight: number;
+    transparentBackground?: boolean;
+  }
+): string {
+  const prevZoom = canvas.getZoom();
+  const prevWidth = canvas.getWidth();
+  const prevHeight = canvas.getHeight();
+  const prevVpt = [...canvas.viewportTransform] as [number, number, number, number, number, number];
+  const prevActive = canvas.getActiveObject();
+  const prevBg = canvas.backgroundColor;
+
+  try {
+    canvas.discardActiveObject();
+    canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+    canvas.setDimensions({
+      width: options.logicalWidth,
+      height: options.logicalHeight,
+    });
+    if (options.transparentBackground) {
+      canvas.backgroundColor = '';
+    }
+    canvas.renderAll();
+    return canvas.toSVG();
+  } finally {
+    canvas.backgroundColor = prevBg;
+    canvas.setDimensions({ width: prevWidth, height: prevHeight });
+    canvas.setViewportTransform(prevVpt);
+    if (prevZoom !== canvas.getZoom()) {
+      canvas.setZoom(prevZoom);
+    }
+    if (prevActive) {
+      canvas.setActiveObject(prevActive);
+    }
+    canvas.renderAll();
+  }
+}
+
+/**
+ * Renders any serialized DesignPage offscreen into a data URL (used for thumbnails & multi-page PDF/ZIP exports).
+ */
+export async function renderPageToDataUrl(
+  page: Pick<DesignPage, 'canvasJson' | 'width' | 'height' | 'backgroundColor'>,
+  options: {
+    format: 'png' | 'jpeg' | 'webp';
+    multiplier: number;
+    quality?: number;
+    transparentBackground?: boolean;
+  }
+): Promise<string> {
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    await Promise.race([
+      document.fonts.ready,
+      new Promise<void>((resolve) => window.setTimeout(resolve, 450)),
+    ]);
+  }
+
+  const el = document.createElement('canvas');
+  const staticCanvas = new StaticCanvas(el, {
+    width: page.width || DEFAULT_CANVAS_WIDTH,
+    height: page.height || DEFAULT_CANVAS_HEIGHT,
+    renderOnAddRemove: false,
+  });
+
+  try {
+    await staticCanvas.loadFromJSON(page.canvasJson);
+    if (options.transparentBackground && options.format !== 'jpeg') {
+      staticCanvas.backgroundColor = '';
+    } else if (!staticCanvas.backgroundColor) {
+      staticCanvas.backgroundColor = page.backgroundColor || '#FFFFFF';
+    }
+    staticCanvas.renderAll();
+    return staticCanvas.toDataURL({
+      format: options.format,
+      quality: options.quality ?? 0.92,
+      multiplier: options.multiplier,
+    });
+  } finally {
+    await staticCanvas.dispose();
+  }
+}
+
+/**
  * Renders a serialized Fabric JSON payload offscreen to create a crisp thumbnail.
  */
 export async function renderThumbnailFromJson(
@@ -186,58 +617,125 @@ export async function renderThumbnailFromJson(
   width = DEFAULT_CANVAS_WIDTH,
   height = DEFAULT_CANVAS_HEIGHT
 ): Promise<string> {
-  if (typeof document !== 'undefined' && 'fonts' in document) {
-    await Promise.race([
-      document.fonts.ready,
-      new Promise<void>((resolve) => window.setTimeout(resolve, 500)),
-    ]);
-  }
-
-  const el = document.createElement('canvas');
-  const staticCanvas = new StaticCanvas(el, {
-    width,
-    height,
-    renderOnAddRemove: false,
-  });
-
-  try {
-    await staticCanvas.loadFromJSON(canvasJson);
-    staticCanvas.renderAll();
-    return staticCanvas.toDataURL({
-      format: 'jpeg',
-      quality: 0.82,
-      multiplier: 0.4,
-    });
-  } finally {
-    await staticCanvas.dispose();
-  }
+  return renderPageToDataUrl(
+    {
+      canvasJson,
+      width,
+      height,
+      backgroundColor:
+        typeof canvasJson.background === 'string' ? canvasJson.background : '#FFFFFF',
+    },
+    { format: 'jpeg', quality: 0.82, multiplier: Math.min(0.4, 360 / Math.max(width, height)) }
+  );
 }
 
-export function triggerFileDownload(dataUrl: string, fileName: string): void {
-  const sanitized = fileName
-    .trim()
-    .replace(/[^a-zA-Z0-9-_ ]+/g, '')
-    .replace(/\s+/g, '-')
-    .toLowerCase();
+/**
+ * Exports one or multiple pages into a crisp multi-page PDF download using jsPDF.
+ */
+export async function exportPagesToPdf(
+  pages: DesignPage[],
+  fileName: string,
+  scale: 1 | 2 | 3 = 2
+): Promise<void> {
+  if (pages.length === 0) return;
+
+  const first = pages[0];
+  const pdf = new jsPDF({
+    orientation: first.width >= first.height ? 'landscape' : 'portrait',
+    unit: 'px',
+    format: [first.width, first.height],
+    hotfixes: ['px_scaling'],
+  });
+
+  for (let i = 0; i < pages.length; i++) {
+    const page = pages[i];
+    if (i > 0) {
+      pdf.addPage(
+        [page.width, page.height],
+        page.width >= page.height ? 'landscape' : 'portrait'
+      );
+    }
+    const imgData = await renderPageToDataUrl(page, {
+      format: 'jpeg',
+      multiplier: Math.min(scale, 2),
+      quality: 0.94,
+    });
+    pdf.addImage(imgData, 'JPEG', 0, 0, page.width, page.height);
+  }
+
+  const safe = sanitizeFileName(fileName);
+  pdf.save(`${safe}.pdf`);
+}
+
+export function sanitizeFileName(fileName: string): string {
+  return (
+    fileName
+      .trim()
+      .replace(/[^a-zA-Z0-9-_ ]+/g, '')
+      .replace(/\s+/g, '-')
+      .toLowerCase() || 'studio-design'
+  );
+}
+
+export function triggerFileDownload(
+  dataUrlOrBlobUrl: string,
+  fileName: string,
+  extension: ExportFormat | 'webm' | 'mp4' = 'png'
+): void {
+  const safe = sanitizeFileName(fileName);
+  const ext = extension === 'jpeg' ? 'jpg' : extension;
   const link = document.createElement('a');
-  link.href = dataUrl;
-  link.download = `${sanitized || 'studio-design'}.png`;
+  link.href = dataUrlOrBlobUrl;
+  link.download = `${safe}.${ext}`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
 }
 
+export function triggerTextDownload(
+  content: string,
+  fileName: string,
+  mimeType: string,
+  extension: string
+): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  triggerFileDownload(url, fileName, extension as ExportFormat);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function copyDataUrlToClipboard(dataUrl: string): Promise<void> {
+  if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
+    throw new Error('Clipboard image copy is not supported in this browser.');
+  }
+  const res = await fetch(dataUrl);
+  const blob = await res.blob();
+  await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+}
+
 export function getObjectDisplayLabel(obj: FabricObject, fallbackIndex: number): string {
+  const s = obj as StudioFabricObject;
+  if (s.studioVideoMeta?.isVideo) {
+    return s.studioVideoMeta.name || `Video ${fallbackIndex + 1}`;
+  }
+  if (s.studioFrame) {
+    return `Frame (${s.studioFrame})`;
+  }
   const rawType = (obj.type || 'object').toLowerCase();
   if (rawType === 'textbox' || rawType === 'i-text' || rawType === 'text') {
     const textVal = ((obj as Textbox).text || '').trim().replace(/\s+/g, ' ');
     if (textVal) {
-      return textVal.length > 24 ? `${textVal.slice(0, 24)}…` : textVal;
+      return textVal.length > 22 ? `${textVal.slice(0, 22)}…` : textVal;
     }
     return `Text ${fallbackIndex + 1}`;
   }
+  if (rawType === 'group') return `Group (${(obj as Group).getObjects().length})`;
   if (rawType === 'rect') return `Rectangle ${fallbackIndex + 1}`;
   if (rawType === 'circle') return `Circle ${fallbackIndex + 1}`;
+  if (rawType === 'triangle') return `Triangle ${fallbackIndex + 1}`;
+  if (rawType === 'polygon') return `Polygon ${fallbackIndex + 1}`;
+  if (rawType === 'line') return `Line ${fallbackIndex + 1}`;
+  if (rawType === 'path') return `Shape ${fallbackIndex + 1}`;
   if (rawType === 'image') return `Image ${fallbackIndex + 1}`;
   return `Layer ${fallbackIndex + 1}`;
 }
@@ -247,32 +745,57 @@ export function buildLayerList(canvas: Canvas): LayerItem[] {
   const activeObjects = canvas.getActiveObjects();
 
   return objects
-    .map((obj, index) => ({
-      id: `${index}-${obj.type}`,
-      index,
-      type: (obj.type || 'object').toLowerCase(),
-      label: getObjectDisplayLabel(obj, index),
-      isSelected: activeObjects.includes(obj),
-    }))
-    .reverse(); // Topmost layer first in UI
+    .map((obj, index) => {
+      const s = obj as StudioFabricObject;
+      const objectId = ensureObjectId(obj);
+      return {
+        id: `${objectId}-${index}`,
+        objectId,
+        index,
+        type: s.studioVideoMeta?.isVideo
+          ? 'video'
+          : s.studioFrame
+            ? 'frame'
+            : (obj.type || 'object').toLowerCase(),
+        label: getObjectDisplayLabel(obj, index),
+        isSelected: activeObjects.includes(obj),
+        locked: Boolean(obj.lockMovementX && obj.lockMovementY),
+        animation: s.studioAnim ? { ...DEFAULT_ANIMATION, ...s.studioAnim } : { ...DEFAULT_ANIMATION },
+        isVideo: Boolean(s.studioVideoMeta?.isVideo),
+        videoMeta: s.studioVideoMeta,
+      };
+    })
+    .reverse();
 }
 
 export function extractSelectionState(canvas: Canvas): SelectedObjectState {
   const empty: SelectedObjectState = {
     kind: 'none',
     count: 0,
+    objectId: null,
     fill: '#111827',
+    fillMode: 'solid',
     stroke: '#111827',
     strokeWidth: 0,
     opacity: 1,
     angle: 0,
     rx: 0,
+    blendMode: 'source-over',
+    locked: false,
+    shadow: { ...DEFAULT_SHADOW },
     fontFamily: 'Plus Jakarta Sans',
     fontSize: 32,
     fontWeight: '600',
     fontStyle: 'normal',
     underline: false,
     textAlign: 'left',
+    charSpacing: 0,
+    lineHeight: 1.25,
+    curveAmount: 0,
+    filters: { ...DEFAULT_IMAGE_FILTERS },
+    maskShape: 'none',
+    imageCornerRadius: 0,
+    animation: { ...DEFAULT_ANIMATION },
     canBringForward: false,
     canSendBackward: false,
   };
@@ -290,39 +813,88 @@ export function extractSelectionState(canvas: Canvas): SelectedObjectState {
       count: activeObjects.length,
       opacity: typeof active.opacity === 'number' ? active.opacity : 1,
       angle: Math.round(active.angle || 0),
+      locked: activeObjects.every((o) => Boolean(o.lockMovementX && o.lockMovementY)),
       canBringForward: true,
       canSendBackward: true,
     };
   }
 
+  const s = active as StudioFabricObject;
   const rawType = (active.type || '').toLowerCase();
+
   let kind: SelectedObjectKind = 'other';
-  if (rawType === 'textbox' || rawType === 'i-text' || rawType === 'text') kind = 'text';
+  if (s.studioVideoMeta?.isVideo) kind = 'video';
+  else if (s.studioFrame) kind = 'frame';
+  else if (rawType === 'textbox' || rawType === 'i-text' || rawType === 'text') kind = 'text';
   else if (rawType === 'rect') kind = 'rect';
   else if (rawType === 'circle') kind = 'circle';
   else if (rawType === 'image') kind = 'image';
+  else if (rawType === 'group') kind = 'group';
+  else if (['triangle', 'polygon', 'line', 'path', 'polyline'].includes(rawType)) {
+    kind = 'shape';
+  }
 
   const stackIndex = objects.indexOf(active);
-  const fillVal = typeof active.fill === 'string' ? active.fill : '#111827';
-  const strokeVal = typeof active.stroke === 'string' && active.stroke ? active.stroke : '#111827';
+  let fillVal = '#111827';
+  let fillMode: 'solid' | 'gradient' | 'pattern' = 'solid';
+  if (typeof active.fill === 'string') {
+    fillVal = active.fill || '#111827';
+  } else if (active.fill && typeof active.fill === 'object') {
+    if ('colorStops' in active.fill) {
+      fillMode = 'gradient';
+      fillVal = (active.fill as Gradient<'linear'>).colorStops?.[0]?.color || '#4F46E5';
+    } else {
+      fillMode = 'pattern';
+      fillVal = '#4F46E5';
+    }
+  }
+
+  const strokeVal =
+    typeof active.stroke === 'string' && active.stroke ? active.stroke : '#111827';
   const textObj = active as unknown as Partial<Textbox>;
   const rectObj = active as unknown as Partial<{ rx: number }>;
+  const sh = active.shadow instanceof Shadow ? active.shadow : null;
 
   return {
     kind,
     count: 1,
+    objectId: ensureObjectId(active),
     fill: fillVal,
+    fillMode,
     stroke: strokeVal,
     strokeWidth: typeof active.strokeWidth === 'number' ? active.strokeWidth : 0,
     opacity: typeof active.opacity === 'number' ? active.opacity : 1,
     angle: Math.round(active.angle || 0),
     rx: typeof rectObj.rx === 'number' ? rectObj.rx : 0,
+    blendMode: (active.globalCompositeOperation || 'source-over') as GlobalCompositeOperation,
+    locked: Boolean(active.lockMovementX && active.lockMovementY),
+    shadow: sh
+      ? {
+          enabled: true,
+          color: sh.color || 'rgba(15, 23, 42, 0.28)',
+          blur: sh.blur ?? 16,
+          offsetX: sh.offsetX ?? 0,
+          offsetY: sh.offsetY ?? 8,
+        }
+      : { ...DEFAULT_SHADOW },
     fontFamily: textObj.fontFamily || 'Plus Jakarta Sans',
     fontSize: typeof textObj.fontSize === 'number' ? Math.round(textObj.fontSize) : 32,
     fontWeight: textObj.fontWeight ?? '600',
     fontStyle: textObj.fontStyle || 'normal',
     underline: Boolean(textObj.underline),
     textAlign: textObj.textAlign || 'left',
+    charSpacing: typeof textObj.charSpacing === 'number' ? textObj.charSpacing : 0,
+    lineHeight: typeof textObj.lineHeight === 'number' ? textObj.lineHeight : 1.25,
+    curveAmount: typeof s.studioCurve === 'number' ? s.studioCurve : 0,
+    filters: s.studioFilterValues
+      ? { ...DEFAULT_IMAGE_FILTERS, ...s.studioFilterValues }
+      : { ...DEFAULT_IMAGE_FILTERS },
+    maskShape: s.studioMask || 'none',
+    imageCornerRadius: s.studioCornerRadius ?? 0,
+    videoMeta: s.studioVideoMeta,
+    animation: s.studioAnim
+      ? { ...DEFAULT_ANIMATION, ...s.studioAnim }
+      : { ...DEFAULT_ANIMATION },
     canBringForward: stackIndex > -1 && stackIndex < objects.length - 1,
     canSendBackward: stackIndex > 0,
   };

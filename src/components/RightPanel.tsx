@@ -3,13 +3,19 @@ import {
   ArrowDown,
   ArrowUp,
   Circle as CircleIcon,
+  Film,
   FolderOpen,
+  Frame,
+  Group,
   Image as ImageIcon,
   Layers,
+  Lock,
   Search,
+  Sparkles,
   Square,
   Trash2,
   Type,
+  Unlock,
 } from 'lucide-react';
 import type { DesignRecord, LayerItem } from '../types/design';
 import { formatRelativeTime } from '../utils/canvasHelpers';
@@ -23,6 +29,7 @@ interface RightPanelProps {
   onSaveCurrentDesign: () => void;
   onSelectLayer: (index: number) => void;
   onReorderLayer: (index: number, direction: 'up' | 'down') => void;
+  onToggleLayerLock: (index: number) => void;
   onDeleteLayer: (index: number) => void;
 }
 
@@ -37,6 +44,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onSaveCurrentDesign,
   onSelectLayer,
   onReorderLayer,
+  onToggleLayerLock,
   onDeleteLayer,
 }) => {
   const [activeTab, setActiveTab] = useState<PanelTab>('designs');
@@ -51,29 +59,38 @@ export const RightPanel: React.FC<RightPanelProps> = ({
 
   const renderLayerIcon = (type: string) => {
     if (type === 'textbox' || type === 'i-text' || type === 'text') {
-      return <Type className="w-3.5 h-3.5 text-indigo-600 shrink-0" />;
+      return <Type className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />;
     }
     if (type === 'circle') {
-      return <CircleIcon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />;
+      return <CircleIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />;
     }
     if (type === 'image') {
-      return <ImageIcon className="w-3.5 h-3.5 text-amber-600 shrink-0" />;
+      return <ImageIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />;
     }
-    return <Square className="w-3.5 h-3.5 text-sky-600 shrink-0" />;
+    if (type === 'video') {
+      return <Film className="w-3.5 h-3.5 text-rose-500 shrink-0" />;
+    }
+    if (type === 'frame') {
+      return <Frame className="w-3.5 h-3.5 text-indigo-500 shrink-0" />;
+    }
+    if (type === 'group') {
+      return <Group className="w-3.5 h-3.5 text-violet-500 shrink-0" />;
+    }
+    return <Square className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />;
   };
 
   return (
-    <aside className="w-[280px] shrink-0 bg-white border-l border-slate-200/90 flex flex-col overflow-hidden">
+    <aside className="w-[274px] shrink-0 bg-white dark:bg-slate-900 border-l border-slate-200/90 dark:border-slate-800 flex flex-col overflow-hidden">
       {/* Segmented Panel Switcher */}
-      <div className="p-3 border-b border-slate-100">
-        <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100/90 rounded-lg">
+      <div className="p-3 border-b border-slate-100 dark:border-slate-800">
+        <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100/90 dark:bg-slate-800 rounded-lg">
           <button
             type="button"
             onClick={() => setActiveTab('designs')}
-            className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 text-xs font-semibold rounded-md transition-all whitespace-nowrap cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-semibold rounded-md transition-all whitespace-nowrap cursor-pointer ${
               activeTab === 'designs'
-                ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <FolderOpen className="w-3.5 h-3.5" />
@@ -83,10 +100,10 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('layers')}
-            className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 text-xs font-semibold rounded-md transition-all whitespace-nowrap cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-semibold rounded-md transition-all whitespace-nowrap cursor-pointer ${
               activeTab === 'layers'
-                ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
@@ -108,7 +125,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter saved designs…"
                   aria-label="Filter saved designs"
-                  className="w-full pl-8 pr-3 py-1.5 text-xs text-slate-800 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="w-full pl-8 pr-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:bg-white dark:focus:bg-slate-900 focus:border-indigo-500 focus:outline-none"
                 />
               </div>
             </div>
@@ -117,13 +134,13 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           <div className="flex-1 overflow-y-auto studio-scroll p-3 space-y-3">
             {filteredDesigns.length === 0 ? (
               <div className="py-10 px-4 text-center flex flex-col items-center">
-                <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center mb-3">
+                <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mb-3">
                   <FolderOpen className="w-5 h-5 text-slate-400" />
                 </div>
-                <p className="text-xs font-semibold text-slate-800">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                   {designs.length === 0 ? 'No saved designs yet' : 'No matching designs'}
                 </p>
-                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                   {designs.length === 0
                     ? 'Save your current artboard to reopen, edit, or export it later.'
                     : 'Try a different design name.'}
@@ -142,14 +159,15 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               filteredDesigns.map((design) => {
                 const isActive = design.id === activeDesignId;
                 const isConfirmingDelete = pendingDeleteId === design.id;
+                const pageCount = design.pages?.length ?? 1;
 
                 return (
                   <article
                     key={design.id}
                     className={`rounded-xl border transition-all overflow-hidden ${
                       isActive
-                        ? 'border-indigo-300 bg-indigo-50/40'
-                        : 'border-slate-200/90 bg-white hover:border-slate-300'
+                        ? 'border-indigo-400 dark:border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/30'
+                        : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
                     }`}
                   >
                     <button
@@ -158,11 +176,10 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                         setPendingDeleteId(null);
                         onOpenDesign(design);
                       }}
-                      className="w-full text-left block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
+                      className="w-full text-left block cursor-pointer"
                     >
-                      {/* Thumbnail Preview (3:2 matching 900x600) */}
                       <div
-                        className="w-full aspect-[3/2] border-b border-slate-100 overflow-hidden flex items-center justify-center"
+                        className="w-full aspect-[3/2] border-b border-slate-100 dark:border-slate-800 overflow-hidden flex items-center justify-center"
                         style={{ backgroundColor: design.backgroundColor || '#FFFFFF' }}
                       >
                         {design.thumbnail ? (
@@ -178,22 +195,22 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                         )}
                       </div>
 
-                      {/* Design Title + Clean Unboxed Metadata */}
                       <div className="px-3 pt-2.5 pb-2">
                         <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-xs font-semibold text-slate-900 truncate">
+                          <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                             {design.name}
                           </h3>
                           {isActive && (
-                            <span className="text-[11px] font-semibold text-indigo-600 shrink-0">
+                            <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 shrink-0">
                               Open
                             </span>
                           )}
                         </div>
-                        <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 tabular-nums">
+                        <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                           <span>
-                            {design.objectCount}{' '}
-                            {design.objectCount === 1 ? 'object' : 'objects'}
+                            {pageCount > 1
+                              ? `${pageCount} pages`
+                              : `${design.objectCount} ${design.objectCount === 1 ? 'object' : 'objects'}`}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>{formatRelativeTime(design.updatedAt)}</span>
@@ -201,18 +218,17 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                       </div>
                     </button>
 
-                    {/* Footer Action Strip */}
-                    <div className="px-3 py-2 border-t border-slate-100/90 flex items-center justify-between gap-2 bg-slate-50/40">
+                    <div className="px-3 py-2 border-t border-slate-100/90 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/50 dark:bg-slate-950/40">
                       {isConfirmingDelete ? (
                         <div className="w-full flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-medium text-rose-700">
+                          <span className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
                             Delete design?
                           </span>
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => setPendingDeleteId(null)}
-                              className="px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 rounded-md hover:bg-slate-200/70 transition-colors cursor-pointer"
+                              className="px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 rounded-md hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                             >
                               Cancel
                             </button>
@@ -222,7 +238,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                                 setPendingDeleteId(null);
                                 onDeleteDesign(design.id);
                               }}
-                              className="px-2 py-1 text-[11px] font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-md transition-colors cursor-pointer"
+                              className="px-2 py-1 text-[11px] font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-md cursor-pointer"
                             >
                               Delete
                             </button>
@@ -233,7 +249,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                           <button
                             type="button"
                             onClick={() => onOpenDesign(design)}
-                            className="text-[11px] font-medium text-slate-600 hover:text-indigo-700 transition-colors cursor-pointer"
+                            className="text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
                           >
                             {isActive ? 'Currently editing' : 'Open design'}
                           </button>
@@ -243,7 +259,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                             onClick={() => setPendingDeleteId(design.id)}
                             title={`Delete ${design.name}`}
                             aria-label={`Delete ${design.name}`}
-                            className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -263,12 +279,14 @@ export const RightPanel: React.FC<RightPanelProps> = ({
         <div className="flex-1 overflow-y-auto studio-scroll p-3">
           {layers.length === 0 ? (
             <div className="py-10 px-4 text-center flex flex-col items-center">
-              <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center mb-3">
+              <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mb-3">
                 <Layers className="w-5 h-5 text-slate-400" />
               </div>
-              <p className="text-xs font-semibold text-slate-800">Artboard is empty</p>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                Add text, shapes, or images from the left toolbar to build your layout.
+              <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                Artboard is empty
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                Add shapes, text, frames, or photos from the left studio tools.
               </p>
             </div>
           ) : (
@@ -280,10 +298,10 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 return (
                   <li
                     key={layer.id}
-                    className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border transition-colors ${
+                    className={`group flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border transition-colors ${
                       layer.isSelected
-                        ? 'bg-indigo-50/70 border-indigo-200 text-indigo-950'
-                        : 'bg-white border-slate-200/70 hover:bg-slate-50 text-slate-700'
+                        ? 'bg-indigo-50/70 dark:bg-indigo-950/50 border-indigo-200 dark:border-indigo-700 text-indigo-950 dark:text-indigo-100'
+                        : 'bg-white dark:bg-slate-900 border-slate-200/70 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 text-slate-700 dark:text-slate-200'
                     }`}
                   >
                     <button
@@ -295,16 +313,37 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                       <span className="text-xs font-medium truncate">
                         {layer.label}
                       </span>
+                      {layer.animation.entrance !== 'none' && (
+                        <Sparkles
+                          className="w-3 h-3 text-indigo-500 shrink-0"
+                          aria-label="Animated layer"
+                        />
+                      )}
                     </button>
 
-                    <div className="flex items-center gap-0.5 shrink-0 opacity-75 group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-0.5 shrink-0 opacity-75 group-hover:opacity-100">
+                      <button
+                        type="button"
+                        title={layer.locked ? 'Unlock layer' : 'Lock layer'}
+                        onClick={() => onToggleLayerLock(layer.index)}
+                        className={`p-1 rounded cursor-pointer ${
+                          layer.locked
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-slate-400 hover:text-slate-800 dark:hover:text-white'
+                        }`}
+                      >
+                        {layer.locked ? (
+                          <Lock className="w-3 h-3" />
+                        ) : (
+                          <Unlock className="w-3 h-3" />
+                        )}
+                      </button>
                       <button
                         type="button"
                         disabled={isTopMost}
                         title="Bring forward"
-                        aria-label={`Bring ${layer.label} forward`}
                         onClick={() => onReorderLayer(layer.index, 'up')}
-                        className="p-1 rounded text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                        className="p-1 rounded text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-700 disabled:opacity-25 cursor-pointer"
                       >
                         <ArrowUp className="w-3 h-3" />
                       </button>
@@ -312,18 +351,16 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                         type="button"
                         disabled={isBottomMost}
                         title="Send backward"
-                        aria-label={`Send ${layer.label} backward`}
                         onClick={() => onReorderLayer(layer.index, 'down')}
-                        className="p-1 rounded text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                        className="p-1 rounded text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-700 disabled:opacity-25 cursor-pointer"
                       >
                         <ArrowDown className="w-3 h-3" />
                       </button>
                       <button
                         type="button"
                         title="Delete layer"
-                        aria-label={`Delete ${layer.label}`}
                         onClick={() => onDeleteLayer(layer.index)}
-                        className="p-1 rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                        className="p-1 rounded text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 hover:text-rose-600 cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
