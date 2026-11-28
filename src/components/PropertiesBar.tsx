@@ -25,6 +25,7 @@ import {
   Loader2,
   Lock,
   Minus,
+  Move,
   Pipette,
   Play,
   Plus,
@@ -34,6 +35,7 @@ import {
   Trash2,
   Underline,
   Ungroup,
+  Unlink,
   Unlock,
 } from 'lucide-react';
 import {
@@ -70,6 +72,8 @@ interface PropertiesBarProps {
   onCropImage: (preset: 'reset' | '1:1' | '16:9' | '4:3' | '3:4' | 'zoom-in') => void;
   onApplyImageMask: (mask: ImageMaskKind) => void;
   onSetImageCornerRadius: (radius: number) => void;
+  onEditFrameCrop: () => void;
+  onDetachFramePhoto: () => void;
   onRemoveBackground: () => void;
   onUpdateAnimation: (anim: Partial<ObjectAnimationConfig>) => void;
   onUpdateVideoTrim: (trimStart: number, trimEnd: number, muted?: boolean) => void;
@@ -113,6 +117,8 @@ export const PropertiesBar: React.FC<PropertiesBarProps> = ({
   onCropImage,
   onApplyImageMask,
   onSetImageCornerRadius,
+  onEditFrameCrop,
+  onDetachFramePhoto,
   onRemoveBackground,
   onUpdateAnimation,
   onUpdateVideoTrim,
@@ -988,6 +994,29 @@ export const PropertiesBar: React.FC<PropertiesBarProps> = ({
               )}
             </div>
 
+            {selection.isFramedPhoto && (
+              <>
+                <button
+                  type="button"
+                  onClick={onEditFrameCrop}
+                  title="Reposition and zoom photo inside frame (or double-click frame)"
+                  className="h-8 px-2.5 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50/70 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 text-xs font-semibold text-indigo-700 dark:text-indigo-300 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Move className="w-3.5 h-3.5" />
+                  <span>Adjust Photo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onDetachFramePhoto}
+                  title="Detach photo from frame and restore empty placeholder"
+                  className="h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <Unlink className="w-3.5 h-3.5" />
+                  <span>Detach</span>
+                </button>
+              </>
+            )}
+
             <button
               type="button"
               disabled={isRemovingBg}
@@ -1003,6 +1032,13 @@ export const PropertiesBar: React.FC<PropertiesBarProps> = ({
               <span>Remove BG</span>
             </button>
           </>
+        )}
+
+        {/* EMPTY PHOTO FRAME HINT */}
+        {selection.kind === 'frame' && (
+          <span className="h-8 px-2.5 rounded-lg border border-dashed border-indigo-300 dark:border-indigo-700 bg-indigo-50/50 dark:bg-indigo-950/40 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 inline-flex items-center whitespace-nowrap">
+            Drag any photo from Uploads, Photos, or canvas onto this frame to fill
+          </span>
         )}
 
         {/* VIDEO TRIM POPOVER */}

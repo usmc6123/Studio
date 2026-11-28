@@ -81,6 +81,7 @@ const EMPTY_SELECTION: SelectedObjectState = {
   filters: { ...DEFAULT_IMAGE_FILTERS },
   maskShape: 'none',
   imageCornerRadius: 0,
+  isFramedPhoto: false,
   animation: { ...DEFAULT_ANIMATION },
   canBringForward: false,
   canSendBackward: false,
@@ -975,6 +976,10 @@ export default function App() {
             onApplyImageMask={(mask) => canvasRef.current?.applyImageMask(mask)}
             onSetImageCornerRadius={(r) =>
               canvasRef.current?.setImageCornerRadius(r)
+            }
+            onEditFrameCrop={() => canvasRef.current?.editSelectedFrameCrop()}
+            onDetachFramePhoto={() =>
+              void canvasRef.current?.detachSelectedFramePhoto()
             }
             onRemoveBackground={() => void handleRemoveBackground()}
             onUpdateAnimation={(anim) =>

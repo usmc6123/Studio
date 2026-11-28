@@ -6,6 +6,7 @@ import {
   ArrowUpToLine,
   ClipboardPaste,
   Copy,
+  Crop,
   Files,
   FlipHorizontal2,
   FlipVertical2,
@@ -14,6 +15,7 @@ import {
   Scissors,
   Trash2,
   Ungroup,
+  Unlink,
   Unlock,
 } from 'lucide-react';
 import type { SelectedObjectState } from '../types/design';
@@ -40,6 +42,8 @@ interface ContextMenuProps {
   onUngroup: () => void;
   onToggleLock: () => void;
   onFlip: (axis: 'x' | 'y') => void;
+  onEditFrameCrop: () => void;
+  onDetachFramePhoto: () => void;
   onRemoveBackground: () => void;
   onDelete: () => void;
 }
@@ -60,6 +64,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onUngroup,
   onToggleLock,
   onFlip,
+  onEditFrameCrop,
+  onDetachFramePhoto,
   onRemoveBackground,
   onDelete,
 }) => {
@@ -258,6 +264,29 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           {selection.kind === 'image' && (
             <>
               <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+              {selection.isFramedPhoto && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => run(onEditFrameCrop)}
+                    className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Crop className="w-3.5 h-3.5 text-indigo-500" />
+                      Adjust photo in frame
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-400">2× click</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => run(onDetachFramePhoto)}
+                    className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Unlink className="w-3.5 h-3.5 text-slate-400" />
+                    Detach photo from frame
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => run(onRemoveBackground)}

@@ -172,8 +172,42 @@ const FRAME_BUTTONS: Array<{ kind: FrameShapeKind; label: string }> = [
   { kind: 'hex', label: 'Hex' },
 ];
 
+interface UploadedImageItem {
+  id: string;
+  name: string;
+  dataUrl: string;
+}
+
+const UPLOADS_STORAGE_KEY = 'studio.uploads.v1';
+
+function loadSavedUploads(): UploadedImageItem[] {
+  try {
+    const raw = window.localStorage.getItem(UPLOADS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is UploadedImageItem =>
+        Boolean(item && typeof item.id === 'string' && typeof item.dataUrl === 'string')
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveUploads(items: UploadedImageItem[]): void {
+  try {
+    window.localStorage.setItem(UPLOADS_STORAGE_KEY, JSON.stringify(items.slice(0, 24)));
+  } catch {
+    // Ignore localStorage quota exceeded; in-memory uploads remain active for the session
+  }
+}
+
 function startStudioDrag(e: React.DragEvent, payload: DragPayload) {
   e.dataTransfer.setData('application/x-studio-drag', JSON.stringify(payload));
+  if (payload.kind === 'image-url' || payload.kind === 'brand-logo') {
+    e.dataTransfer.setData('application/x-studio-photo', '1');
+  }
   e.dataTransfer.effectAllowed = 'copy';
 }
 
@@ -206,6 +240,50 @@ export const LeftToolbar: React.FC<LeftToolbarProps> = ({
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [uploadedImages, setUploadedImages] = useState<UploadedImageItem[]>(() =>
+    loadSavedUploads()
+  );
+
+  const handleUploadImageFiles = async (files: FileList | File[]) => {
+    const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    if (imageFiles.length === 0) return;
+
+    const added: UploadedImageItem[] = [];
+    for (const file of imageFiles) {
+      try {
+        const dataUrl = await readAndOptimizeImageFile(file);
+        added.push({
+          id: `up-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          name: file.name || 'Uploaded image',
+          dataUrl,
+        });
+      } catch {
+        onNotify(`Could not read "${file.name}"`, 'error');
+      }
+    }
+
+    if (added.length > 0) {
+      setUploadedImages((prev) => {
+        const next = [...added, ...prev].slice(0, 24);
+        saveUploads(next);
+        return next;
+      });
+      onNotify(
+        added.length === 1
+          ? 'Uploaded — drag onto any frame or click to place'
+          : `${added.length} photos uploaded — drag onto any frame`,
+        'success'
+      );
+    }
+  };
+
+  const handleDeleteUploadedImage = (id: string) => {
+    setUploadedImages((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      saveUploads(next);
+      return next;
+    });
+  };
 
   // AI Studio state
   const [aiImagePrompt, setAiImagePrompt] = useState('');
@@ -837,10 +915,12 @@ export const LeftToolbar: React.FC<LeftToolbarProps> = ({
               <input
                 ref={imageInputRef}
                 type="file"
+                multiple
                 accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
                 onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) onUploadImage(f);
+                  if (e.target.files && e.target.files.length > 0) {
+                    void handleUploadImageFiles(e.target.files);
+                  }
                   e.target.value = '';
                 }}
                 className="hidden"
@@ -879,13 +959,18 @@ export const LeftToolbar: React.FC<LeftToolbarProps> = ({
                 onDrop={(e) => {
                   e.preventDefault();
                   setIsDraggingFile(false);
-                  const f = e.dataTransfer.files?.[0];
-                  if (!f) return;
-                  if (f.type.startsWith('image/')) onUploadImage(f);
-                  else if (f.type.startsWith('video/')) onUploadVideo(f);
-                  else if (f.type.startsWith('audio/')) onUploadAudio(f);
+                  const files = Array.from(e.dataTransfer.files || []);
+                  if (files.length === 0) return;
+                  const imgs = files.filter((f) => f.type.startsWith('image/'));
+                  if (imgs.length > 0) {
+                    void handleUploadImageFiles(imgs);
+                  }
+                  for (const f of files) {
+                    if (f.type.startsWith('video/')) onUploadVideo(f);
+                    else if (f.type.startsWith('audio/')) onUploadAudio(f);
+                  }
                 }}
-                className={`w-full py-6 px-3 rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 text-center transition-all cursor-pointer ${
+                className={`w-full py-5 px-3 rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 text-center transition-all cursor-pointer ${
                   isDraggingFile
                     ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/50'
                     : 'border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 hover:border-indigo-400'
@@ -896,13 +981,61 @@ export const LeftToolbar: React.FC<LeftToolbarProps> = ({
                 </div>
                 <div>
                   <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">
-                    Upload image from device
+                    Upload photos from device
                   </span>
                   <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    PNG, JPG, WebP, or SVG
+                    PNG, JPG, WebP, SVG · Drag onto frames
                   </span>
                 </div>
               </button>
+
+              {uploadedImages.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      Your Photos ({uploadedImages.length})
+                    </span>
+                    <span>Drag onto frame</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {uploadedImages.map((item) => (
+                      <div
+                        key={item.id}
+                        draggable
+                        onDragStart={(e) =>
+                          startStudioDrag(e, {
+                            kind: 'image-url',
+                            value: item.dataUrl,
+                            label: item.name,
+                          })
+                        }
+                        onClick={() => onAddImageUrl(item.dataUrl)}
+                        title={`${item.name} — drag onto a frame or click to add`}
+                        className="group relative aspect-[4/3] rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 cursor-grab active:cursor-grabbing"
+                      >
+                        <img
+                          src={item.dataUrl}
+                          alt={item.name}
+                          draggable={false}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 pointer-events-none"
+                        />
+                        <button
+                          type="button"
+                          title="Remove from uploads"
+                          aria-label={`Remove ${item.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteUploadedImage(item.id);
+                          }}
+                          className="absolute top-1 right-1 p-1 rounded-md bg-slate-900/70 text-white opacity-0 group-hover:opacity-100 hover:bg-rose-600 transition-opacity cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
                 <h2 className="text-xs font-semibold text-slate-900 dark:text-white">

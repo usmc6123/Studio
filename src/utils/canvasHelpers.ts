@@ -1,6 +1,7 @@
 import {
   Canvas,
   Circle,
+  Ellipse,
   FabricImage,
   FabricObject,
   Gradient,
@@ -29,6 +30,7 @@ import {
   type DesignPage,
   type ExportFormat,
   type FillGradientConfig,
+  type FrameImageCropState,
   type FrameShapeKind,
   type ImageFilterValues,
   type ImageMaskKind,
@@ -46,6 +48,8 @@ export const STUDIO_CUSTOM_PROPS = [
   'studioId',
   'studioAnim',
   'studioFrame',
+  'studioFrameFilled',
+  'studioFrameCrop',
   'studioMask',
   'studioCurve',
   'studioCornerRadius',
@@ -57,6 +61,8 @@ export type StudioFabricObject = FabricObject & {
   studioId?: string;
   studioAnim?: ObjectAnimationConfig;
   studioFrame?: FrameShapeKind;
+  studioFrameFilled?: boolean;
+  studioFrameCrop?: FrameImageCropState;
   studioMask?: ImageMaskKind;
   studioCurve?: number;
   studioCornerRadius?: number;
@@ -167,8 +173,9 @@ export const ARROW_SVG_PATH =
   'M 0 24 L 136 24 L 136 0 L 200 40 L 136 80 L 136 56 L 0 56 Z';
 
 export function createArchPath(width = 220, height = 280): string {
-  const r = width / 2;
-  return `M 0 ${height} L 0 ${r} A ${r} ${r} 0 0 1 ${width} ${r} L ${width} ${height} Z`;
+  const rx = width / 2;
+  const ry = Math.min(width / 2, height);
+  return `M 0 ${height} L 0 ${ry} A ${rx} ${ry} 0 0 1 ${width} ${ry} L ${width} ${height} Z`;
 }
 
 /**
@@ -283,6 +290,333 @@ export function createPatternFill(
     source: tile,
     repeat: 'repeat',
   });
+}
+
+/**
+ * Creates a clean Canva-style landscape sky/cloud/hills placeholder pattern
+ * for empty drop-in photo frames. Serializes cleanly via Fabric Pattern.
+ */
+export function createFramePlaceholderFill(width = 260, height = 260): Pattern {
+  const w = Math.max(120, Math.round(width));
+  const h = Math.max(120, Math.round(height));
+  const tile = document.createElement('canvas');
+  tile.width = w;
+  tile.height = h;
+  const ctx = tile.getContext('2d');
+  if (ctx) {
+    // Soft sky gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.78);
+    sky.addColorStop(0, '#BAE6FD');
+    sky.addColorStop(1, '#E0F2FE');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle cloud
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    const cx = w * 0.62;
+    const cy = h * 0.34;
+    const cr = Math.min(w, h) * 0.1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+    ctx.arc(cx + cr * 0.9, cy + cr * 0.18, cr * 0.78, 0, Math.PI * 2);
+    ctx.arc(cx - cr * 0.85, cy + cr * 0.24, cr * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft sun dot
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.95)';
+    ctx.beginPath();
+    ctx.arc(w * 0.28, h * 0.28, Math.min(w, h) * 0.085, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Distant rolling hill
+    ctx.fillStyle = '#86EFAC';
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    ctx.lineTo(0, h * 0.68);
+    ctx.quadraticCurveTo(w * 0.3, h * 0.46, w * 0.62, h * 0.68);
+    ctx.quadraticCurveTo(w * 0.82, h * 0.8, w, h * 0.64);
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Foreground rolling hill
+    ctx.fillStyle = '#4ADE80';
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    ctx.lineTo(0, h * 0.78);
+    ctx.quadraticCurveTo(w * 0.24, h * 0.7, w * 0.52, h * 0.78);
+    ctx.quadraticCurveTo(w * 0.78, h * 0.54, w, h * 0.74);
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  return new Pattern({
+    source: tile,
+    repeat: 'no-repeat',
+  });
+}
+
+/**
+ * Scales a polygon point set so its exact bounding box fits width x height centered at (0, 0).
+ */
+function scalePolygonPointsToBox(
+  pts: Array<{ x: number; y: number }>,
+  boxW: number,
+  boxH: number
+): Array<{ x: number; y: number }> {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const srcW = Math.max(1e-6, maxX - minX);
+  const srcH = Math.max(1e-6, maxY - minY);
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  return pts.map((p) => ({
+    x: ((p.x - cx) / srcW) * boxW,
+    y: ((p.y - cy) / srcH) * boxH,
+  }));
+}
+
+/**
+ * Creates an empty Canva-style drop-in photo frame placeholder object.
+ */
+export function createFramePlaceholderObject(
+  shape: FrameShapeKind,
+  opts: {
+    left: number;
+    top: number;
+    width?: number;
+    height?: number;
+    angle?: number;
+  }
+): StudioFabricObject {
+  const defaultSize: Record<FrameShapeKind, { w: number; h: number }> = {
+    circle: { w: 230, h: 230 },
+    rounded: { w: 260, h: 200 },
+    arch: { w: 220, h: 270 },
+    star: { w: 238, h: 226 },
+    hex: { w: 208, h: 236 },
+  };
+  const targetW = Math.max(40, opts.width ?? defaultSize[shape].w);
+  const targetH = Math.max(40, opts.height ?? defaultSize[shape].h);
+  const placeholderFill = createFramePlaceholderFill(targetW, targetH);
+
+  let frameObj: FabricObject;
+  if (shape === 'circle') {
+    frameObj = new Ellipse({
+      originX: 'center',
+      originY: 'center',
+      left: opts.left,
+      top: opts.top,
+      rx: targetW / 2,
+      ry: targetH / 2,
+      angle: opts.angle ?? 0,
+      fill: placeholderFill,
+      stroke: '#6366F1',
+      strokeWidth: 2,
+      strokeDashArray: [7, 5],
+      strokeUniform: true,
+    });
+  } else if (shape === 'rounded') {
+    const r = Math.min(targetW, targetH) * 0.14;
+    frameObj = new Rect({
+      originX: 'center',
+      originY: 'center',
+      left: opts.left,
+      top: opts.top,
+      width: targetW,
+      height: targetH,
+      rx: r,
+      ry: r,
+      angle: opts.angle ?? 0,
+      fill: placeholderFill,
+      stroke: '#6366F1',
+      strokeWidth: 2,
+      strokeDashArray: [7, 5],
+      strokeUniform: true,
+    });
+  } else if (shape === 'arch') {
+    frameObj = new Path(createArchPath(targetW, targetH), {
+      originX: 'center',
+      originY: 'center',
+      left: opts.left,
+      top: opts.top,
+      angle: opts.angle ?? 0,
+      fill: placeholderFill,
+      stroke: '#6366F1',
+      strokeWidth: 2,
+      strokeDashArray: [7, 5],
+      strokeUniform: true,
+    });
+  } else if (shape === 'star') {
+    const pts = scalePolygonPointsToBox(createStarPoints(5, 125, 56), targetW, targetH);
+    frameObj = new Polygon(pts, {
+      originX: 'center',
+      originY: 'center',
+      left: opts.left,
+      top: opts.top,
+      angle: opts.angle ?? 0,
+      fill: placeholderFill,
+      stroke: '#6366F1',
+      strokeWidth: 2,
+      strokeDashArray: [7, 5],
+      strokeUniform: true,
+    });
+  } else {
+    const pts = scalePolygonPointsToBox(createPolygonPoints(6, 118), targetW, targetH);
+    frameObj = new Polygon(pts, {
+      originX: 'center',
+      originY: 'center',
+      left: opts.left,
+      top: opts.top,
+      angle: opts.angle ?? 0,
+      fill: placeholderFill,
+      stroke: '#6366F1',
+      strokeWidth: 2,
+      strokeDashArray: [7, 5],
+      strokeUniform: true,
+    });
+  }
+
+  const s = frameObj as StudioFabricObject;
+  s.studioId = ensureObjectId(frameObj);
+  s.studioFrame = shape;
+  s.studioFrameFilled = false;
+  return s;
+}
+
+/**
+ * Builds an exact relative clipPath in a FabricImage's local cropped space
+ * (-cropW/2..+cropW/2, -cropH/2..+cropH/2) matching the target photo frame shape.
+ */
+export function createFrameClipPath(
+  shape: FrameShapeKind,
+  cropW: number,
+  cropH: number,
+  cornerRadiusPx?: number,
+  coverScale = 1
+): FabricObject {
+  if (shape === 'circle') {
+    return new Ellipse({
+      originX: 'center',
+      originY: 'center',
+      left: 0,
+      top: 0,
+      rx: cropW / 2,
+      ry: cropH / 2,
+    });
+  }
+
+  if (shape === 'rounded') {
+    const minSide = Math.min(cropW, cropH);
+    const r =
+      typeof cornerRadiusPx === 'number' && cornerRadiusPx > 0
+        ? Math.min(minSide / 2, cornerRadiusPx / Math.max(0.01, coverScale))
+        : minSide * 0.14;
+    return new Rect({
+      originX: 'center',
+      originY: 'center',
+      left: 0,
+      top: 0,
+      width: cropW,
+      height: cropH,
+      rx: r,
+      ry: r,
+    });
+  }
+
+  if (shape === 'arch') {
+    return new Path(createArchPath(cropW, cropH), {
+      originX: 'center',
+      originY: 'center',
+      left: 0,
+      top: 0,
+    });
+  }
+
+  if (shape === 'star') {
+    return new Polygon(scalePolygonPointsToBox(createStarPoints(5, 125, 56), cropW, cropH), {
+      originX: 'center',
+      originY: 'center',
+      left: 0,
+      top: 0,
+    });
+  }
+
+  return new Polygon(scalePolygonPointsToBox(createPolygonPoints(6, 118), cropW, cropH), {
+    originX: 'center',
+    originY: 'center',
+    left: 0,
+    top: 0,
+  });
+}
+
+/**
+ * Fits a FabricImage into a frame of size (frameWidth x frameHeight) using
+ * exact object-fit: cover + normalized pan/zoom + shape clipPath so the
+ * image's bounding box matches the frame bounds 1:1 and serializes cleanly.
+ */
+export function applyFrameCropToImage(
+  img: FabricImage,
+  frameShape: FrameShapeKind,
+  frameWidth: number,
+  frameHeight: number,
+  cropState?: Partial<FrameImageCropState>,
+  cornerRadiusPx?: number
+): FrameImageCropState {
+  const orig = img.getOriginalSize();
+  const natW = Math.max(1, orig.width || img.width || 400);
+  const natH = Math.max(1, orig.height || img.height || 300);
+
+  const fw = Math.max(20, frameWidth);
+  const fh = Math.max(20, frameHeight);
+  const zoom = Math.max(1, Math.min(4, cropState?.zoom ?? 1));
+  const offsetX = Math.max(-1, Math.min(1, cropState?.offsetX ?? 0));
+  const offsetY = Math.max(-1, Math.min(1, cropState?.offsetY ?? 0));
+
+  const coverScale = Math.max(fw / natW, fh / natH) * zoom;
+  const cropW = Math.min(natW, fw / coverScale);
+  const cropH = Math.min(natH, fh / coverScale);
+  const maxSlackX = Math.max(0, natW - cropW);
+  const maxSlackY = Math.max(0, natH - cropH);
+
+  const cropX = (maxSlackX / 2) * (1 + offsetX);
+  const cropY = (maxSlackY / 2) * (1 + offsetY);
+
+  img.set({
+    width: cropW,
+    height: cropH,
+    cropX,
+    cropY,
+    scaleX: fw / cropW,
+    scaleY: fh / cropH,
+    dirty: true,
+  });
+
+  img.clipPath = createFrameClipPath(
+    frameShape,
+    cropW,
+    cropH,
+    cornerRadiusPx,
+    coverScale
+  );
+
+  const sImg = img as StudioFabricObject;
+  sImg.studioFrame = frameShape;
+  sImg.studioFrameFilled = true;
+  sImg.studioMask = 'none';
+  const normalized: FrameImageCropState = { zoom, offsetX, offsetY };
+  sImg.studioFrameCrop = normalized;
+  img.setCoords();
+  return normalized;
 }
 
 /**
@@ -719,7 +1053,9 @@ export function getObjectDisplayLabel(obj: FabricObject, fallbackIndex: number):
     return s.studioVideoMeta.name || `Video ${fallbackIndex + 1}`;
   }
   if (s.studioFrame) {
-    return `Frame (${s.studioFrame})`;
+    return s.studioFrameFilled
+      ? `Framed Photo (${s.studioFrame})`
+      : `Frame (${s.studioFrame})`;
   }
   const rawType = (obj.type || 'object').toLowerCase();
   if (rawType === 'textbox' || rawType === 'i-text' || rawType === 'text') {
@@ -731,7 +1067,7 @@ export function getObjectDisplayLabel(obj: FabricObject, fallbackIndex: number):
   }
   if (rawType === 'group') return `Group (${(obj as Group).getObjects().length})`;
   if (rawType === 'rect') return `Rectangle ${fallbackIndex + 1}`;
-  if (rawType === 'circle') return `Circle ${fallbackIndex + 1}`;
+  if (rawType === 'circle' || rawType === 'ellipse') return `Circle ${fallbackIndex + 1}`;
   if (rawType === 'triangle') return `Triangle ${fallbackIndex + 1}`;
   if (rawType === 'polygon') return `Polygon ${fallbackIndex + 1}`;
   if (rawType === 'line') return `Line ${fallbackIndex + 1}`;
@@ -795,6 +1131,8 @@ export function extractSelectionState(canvas: Canvas): SelectedObjectState {
     filters: { ...DEFAULT_IMAGE_FILTERS },
     maskShape: 'none',
     imageCornerRadius: 0,
+    isFramedPhoto: false,
+    frameShape: undefined,
     animation: { ...DEFAULT_ANIMATION },
     canBringForward: false,
     canSendBackward: false,
@@ -821,13 +1159,15 @@ export function extractSelectionState(canvas: Canvas): SelectedObjectState {
 
   const s = active as StudioFabricObject;
   const rawType = (active.type || '').toLowerCase();
+  const isFilledFrame = Boolean(s.studioFrame && s.studioFrameFilled && rawType === 'image');
 
   let kind: SelectedObjectKind = 'other';
   if (s.studioVideoMeta?.isVideo) kind = 'video';
+  else if (isFilledFrame) kind = 'image';
   else if (s.studioFrame) kind = 'frame';
   else if (rawType === 'textbox' || rawType === 'i-text' || rawType === 'text') kind = 'text';
   else if (rawType === 'rect') kind = 'rect';
-  else if (rawType === 'circle') kind = 'circle';
+  else if (rawType === 'circle' || rawType === 'ellipse') kind = 'circle';
   else if (rawType === 'image') kind = 'image';
   else if (rawType === 'group') kind = 'group';
   else if (['triangle', 'polygon', 'line', 'path', 'polyline'].includes(rawType)) {
@@ -891,6 +1231,8 @@ export function extractSelectionState(canvas: Canvas): SelectedObjectState {
       : { ...DEFAULT_IMAGE_FILTERS },
     maskShape: s.studioMask || 'none',
     imageCornerRadius: s.studioCornerRadius ?? 0,
+    isFramedPhoto: isFilledFrame,
+    frameShape: s.studioFrame,
     videoMeta: s.studioVideoMeta,
     animation: s.studioAnim
       ? { ...DEFAULT_ANIMATION, ...s.studioAnim }

@@ -230,6 +230,12 @@ export type SelectedObjectKind =
   | 'multi'
   | 'other';
 
+export interface FrameImageCropState {
+  zoom: number;
+  offsetX: number;
+  offsetY: number;
+}
+
 export interface SelectedObjectState {
   kind: SelectedObjectKind;
   count: number;
@@ -254,10 +260,12 @@ export interface SelectedObjectState {
   charSpacing: number;
   lineHeight: number;
   curveAmount: number;
-  // Image / Video
+  // Image / Video / Frame
   filters: ImageFilterValues;
   maskShape: ImageMaskKind;
   imageCornerRadius: number;
+  isFramedPhoto: boolean;
+  frameShape?: FrameShapeKind;
   videoMeta?: VideoClipMeta;
   // Animation
   animation: ObjectAnimationConfig;
@@ -348,6 +356,8 @@ export interface CanvasController {
   setImageCornerRadius: (radius: number) => void;
   getSelectedImageDataUrl: () => string | null;
   replaceSelectedImageSource: (dataUrl: string) => Promise<void>;
+  editSelectedFrameCrop: () => void;
+  detachSelectedFramePhoto: () => Promise<void>;
 
   // Objects, Grouping, Alignment, Clipboard (Phase 2)
   bringForward: () => void;
